@@ -24,3 +24,7 @@ Your exercises and workout history are saved by the Claude artifact's built-in s
 ## Updating this copy
 
 When the artifact changes, ask Claude to sync the latest version of the "PT exercises" artifact into this repo.
+
+## Backup copy (runs without Claude)
+
+`docs/` holds a standalone copy of the app that works in any browser. It saves your list and logs in that browser (localStorage) instead of your Claude account, and starts with the list as it was on Dec 15, 2026. It is separate from the Claude version: changes in one don't show up in the other. Hosted with GitHub Pages from the `docs` folder of `main`.
