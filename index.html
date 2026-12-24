@@ -56,7 +56,13 @@ main{max-width:680px;margin:0 auto;padding:16px 16px 130px}
 .pill{flex:none;align-self:flex-start;background:var(--acc);color:#10223a;font-weight:600;font-size:13px;line-height:1;padding:7px 10px;border-radius:99px;margin-top:2px}
 .body{padding:2px 14px 14px;display:grid;gap:14px}
 .note{margin:0;font-size:16px;white-space:pre-wrap}
+.try{margin:0;font-size:15px;color:var(--mut)}
+.try b{color:var(--ink);font-weight:600}
 .note.pad{padding:0 14px 12px}
+.mynote{display:block;margin-top:10px}
+.scard .mynote{margin:4px 14px 12px}
+.mynote span{display:block;font-size:14px;color:var(--mut);margin-bottom:4px}
+.mynote textarea{display:block;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:16px;padding:10px 12px;min-height:48px;resize:vertical}
 .h3{list-style:none;margin:0;padding:10px 12px;background:var(--soft);border-radius:12px;display:grid;gap:4px}
 .h3 li{display:flex;justify-content:space-between;gap:12px;font-size:15px}
 .h3 span{color:var(--mut)}
@@ -217,6 +223,10 @@ const $ = (s, r) => (r || document).querySelector(s);
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const pad = n => String(n).padStart(2, '0');
+const fmtMS = v => { const t = Math.max(0, Math.round(v)); return Math.floor(t / 60) + ':' + pad(t % 60); };
+const secNum = v => { if (v == null) return null; const s = String(v).trim(); if (!s) return null;
+  const m = /^(\d+)\s*[:.,]\s*(\d{1,2})$/.exec(s); if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const n = Number(s); return Number.isFinite(n) ? n : null; };
 const dayOf = t => { const d = new Date(t); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 const today = () => dayOf(Date.now());
 const num = v => { if (v == null) return null; const s = String(v).trim().replace(',', '.'); if (!s) return null; const n = Number(s); return Number.isFinite(n) ? n : null; };
@@ -276,7 +286,7 @@ function fmtTime(t) { const d = new Date(t); const h = d.getHours(); return (h %
 function one(x, short) {
   const r = typeof x.r === 'number' ? x.r : null;
   const w = x.w == null || x.w === '' ? '' : isNumW(x.w) ? fmtN(x.w) + ' lbs' : x.w + ' band';
-  const sec = typeof x.s === 'number' ? fmtN(x.s) + 's' : '';
+  const sec = typeof x.s === 'number' ? fmtMS(x.s) : '';
   if (short && r != null && w) return [fmtN(r) + ' × ' + w, sec].filter(Boolean).join(' · ');
   return [r != null ? fmtN(r) + (r === 1 ? ' rep' : ' reps') : '', w, sec].filter(Boolean).join(' · ');
 }
@@ -300,9 +310,9 @@ function dval(e, f) {
   const d = U.drafts[e.id];
   if (d && d[f] != null) return String(d[f]);
   const v = lastVal(e, f);
-  if (v != null) return String(v);
+  if (v != null) return f === 's' && typeof v === 'number' ? fmtMS(v) : String(v);
   if (f === 'r') return e.reps != null ? String(e.reps) : '';
-  if (f === 's') return e.hold > 0 ? String(e.hold) : '';
+  if (f === 's') return e.hold > 0 ? fmtMS(e.hold) : '';
   if (e.unit === 'band') return e.band || '';
   return e.lb != null ? String(e.lb) : '';
 }
@@ -332,7 +342,8 @@ function write(path, fn) {
   return track(p);
 }
 const put = (id, patch) => write('ex/' + id, d => d.update(patch));
-const setDoc = (path, data) => write(path, d => d.set(data));
+const setDoc = (path, data) => write(path, d => d.set(path === 'meta/app' ? Object.assign({ round: S.round, sround: S.sround || 1 }, data) : data));
+const SK = () => 'r' + (S.sround || 1);
 function errMsg(e) {
   const c = e && e.code;
   if (c === 'quota_exceeded') return 'Storage is full, so that change wasn’t saved.';
@@ -351,7 +362,7 @@ function blurActive() { const a = document.activeElement; if (a && a.blur && a !
 function readInputs(e) {
   const r = num(dval(e, 'r')), raw = dval(e, 'w');
   const w = e.unit === 'band' ? (raw ? String(raw) : null) : num(raw);
-  const sec = e.time ? num(dval(e, 's')) : null;
+  const sec = logsTime(e) ? secNum(dval(e, 's')) : null;
   if (r == null && w == null && sec == null) return null;
   const o = { r, w }; if (sec != null) o.s = sec;
   return o;
@@ -379,17 +390,44 @@ function unSet(id, i) {
   const sets = setsOf(e).filter((x, k) => k !== i);
   put(id, { cur: sets.length ? { t0: e.cur.t0 || Date.now(), sets } : null });
 }
+/* "Try" line: one training style per exercise card, dealt again on every shuffle */
+const STYLES = [
+  () => 'Isometric: hold at the hardest point, 3 × 20–30s',
+  () => 'Very slow: 4s down, 4s up on every rep',
+  b => b ? '3 × 10 with a stronger band' : '3 × 10, a bit heavier',
+  b => b ? '2 × 15 with a lighter band' : '2 × 15, a bit lighter',
+  () => 'Pause 2s at the hardest point of each rep',
+  () => 'Your usual sets and reps'
+];
+function styOf(e) {
+  if (Number.isInteger(e.sty) && STYLES[e.sty]) return e.sty;
+  let h = 7; const k = e.id + '|' + S.round;
+  for (let i = 0; i < k.length; i++) h = (h * 31 + k.charCodeAt(i)) | 0;
+  return Math.abs(h) % STYLES.length;
+}
+const styText = e => STYLES[styOf(e)](e.unit === 'band');
+function dealStyles(L) {
+  const out = {}; let deck = [];
+  L.forEach(e => {
+    if (setsOf(e).length) { out[e.id] = styOf(e); return; } // mid-exercise: leave it alone
+    if (!deck.some(v => v !== styOf(e))) deck = deck.concat(STYLES.map((f, i) => i));
+    const ok = deck.map((v, i) => i).filter(i => deck[i] !== styOf(e));
+    out[e.id] = deck.splice(ok[Math.floor(Math.random() * ok.length)], 1)[0];
+  });
+  return out;
+}
 function shuffle(list, all) {
-  const fin = e => list === 'st' ? e.day === today() : isDone(e);
+  const fin = e => list === 'st' ? e.day === SK() : isDone(e);
   const L = rows(list).filter(e => all || !fin(e)); if (L.length < 2 || !ready()) return;
-  const before = L.map(x => [x.id, x.pos == null ? null : x.pos]), ids = L.map(x => x.id), orig = ids.join();
+  const sty = list === 'ex' ? dealStyles(L) : null;
+  const before = L.map(x => [x.id, Object.assign({ pos: x.pos == null ? null : x.pos }, sty ? { sty: x.sty == null ? null : x.sty } : {})]), ids = L.map(x => x.id), orig = ids.join();
   let slots = L.map((x, i) => typeof x.pos === 'number' ? x.pos : i + 1);
   if (new Set(slots).size !== slots.length) slots = L.map((x, i) => i + 1);
   for (let n = 0; n < 5 && ids.join() === orig; n++) for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ids[i]; ids[i] = ids[j]; ids[j] = t; }
-  ids.forEach((id, k) => put(id, { pos: slots[k] }));
+  ids.forEach((id, k) => put(id, Object.assign({ pos: slots[k] }, sty ? { sty: sty[id] } : {})));
   U.open = null; U.kept = S.round; saveUI();
   const what = list === 'st' ? ' stretches' : ' exercises', left = rows(list).some(fin) && !all;
-  toast((left ? 'Shuffled the ' + ids.length + what + ' left' : 'Shuffled all ' + ids.length + what), () => before.forEach(([id, p]) => put(id, { pos: p })));
+  toast((left ? 'Shuffled the ' + ids.length + what + ' left' : 'Shuffled all ' + ids.length + what), () => before.forEach(([id, p]) => put(id, p)));
   window.scrollTo(0, 0);
 }
 function markDone(id, skip) {
@@ -474,7 +512,8 @@ function arm(k) {
 
 /* ---------- timers ---------- */
 const mmss = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + pad(s % 60); };
-const hasTimer = e => !!e.watch || e.hold > 0 || !!e.time;
+const logsTime = e => e.list !== 'st' || !!e.time;
+const hasTimer = e => !!e.watch || e.hold > 0 || logsTime(e);
 const isSw = e => !!e.watch || !(e.hold > 0);
 function tText(e) {
   if (T.id === e.id) {
@@ -496,8 +535,8 @@ function tPaint(id) {
   if (b && e) { b.className = tClass(id); b.querySelector('span').textContent = tText(e); }
 }
 function fillSecs(id, sec) {
-  const e = get(id); if (!e || !e.time || !(sec >= 0)) return;
-  const v = String(Math.round(sec)); setDraft(id, 's', v);
+  const e = get(id); if (!e || !logsTime(e) || !(sec >= 0)) return;
+  const v = fmtMS(sec); setDraft(id, 's', v);
   const inp = document.getElementById('s-' + id); if (inp && document.activeElement !== inp) inp.value = v;
 }
 function tReset() {
@@ -557,7 +596,7 @@ function stepper(e, f, label, wide) {
   const id = f + '-' + e.id;
   return '<div class="fld' + (wide ? ' wide' : '') + '"><label for="' + esc(id) + '">' + label + '</label><div class="step">' +
     '<button type="button" data-act="dec" data-f="' + f + '" aria-label="' + label + ' down">−</button>' +
-    '<input id="' + esc(id) + '" data-f="' + f + '" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="–" value="' + esc(dval(e, f)) + '">' +
+    '<input id="' + esc(id) + '" data-f="' + f + '" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="' + (f === 's' ? 'm:ss' : '–') + '" value="' + esc(dval(e, f)) + '">' +
     '<button type="button" data-act="inc" data-f="' + f + '" aria-label="' + label + ' up">+</button></div></div>';
 }
 function bandSel(e) {
@@ -566,15 +605,20 @@ function bandSel(e) {
   return '<div class="fld"><label for="' + esc(id) + '">Band</label><select id="' + esc(id) + '" data-f="w">' +
     opts.map(o => '<option value="' + esc(o) + '"' + (o === v ? ' selected' : '') + '>' + (o ? esc(o) : '–') + '</option>').join('') + '</select></div>';
 }
+function noteBox(e) {
+  return '<label class="mynote"><span>My notes</span><textarea data-mynote rows="2" placeholder="Anything to remember for this one">' + esc(e.mynote || '') + '</textarea></label>';
+}
 function bodyEx(e) {
   const L = logOf(e).slice(-3).reverse();
   return '<div class="body">' +
     (e.note ? '<p class="note">' + esc(e.note) + '</p>' : '') +
     (L.length ? '<ol class="h3" aria-label="Last sessions">' + L.map(x => '<li><span>' + esc(fmtDay(x.t)) + '</span><b>' + esc(vals(e, x) || 'Done') + '</b></li>').join('') + '</ol>' : '<p class="none">Nothing logged yet.</p>') +
     timerHTML(e) +
-    '<div class="log">' + stepper(e, 'r', 'Reps') + (e.unit === 'band' ? bandSel(e) : stepper(e, 'w', 'Lbs')) + (e.time ? stepper(e, 's', 'Seconds held', true) : '') + '</div>' +
+    '<div class="log">' + stepper(e, 'r', 'Reps') + (e.unit === 'band' ? bandSel(e) : stepper(e, 'w', 'Lbs')) + (logsTime(e) ? stepper(e, 's', 'Time (min:sec)', true) : '') + '</div>' +
     setsHTML(e) +
     '<div class="more"><button type="button" class="link" data-act="later">Do later</button><button type="button" class="link" data-act="skip">Skip this round</button><button type="button" class="link" data-act="hist">History</button><button type="button" class="link" data-act="edit">Edit</button><button type="button" class="link" data-act="to-st">Move to stretches</button><button type="button" class="link bad" data-act="remove">Remove</button></div>' +
+    noteBox(e) +
+    '<p class="try">Try: <b>' + esc(styText(e)) + '</b></p>' +
     '</div>';
 }
 function setsHTML(e) {
@@ -612,26 +656,27 @@ function stTotal(e) {
   const r = e.reps > 0 ? e.reps : m ? Number(m[1]) : 1;
   return Math.max(1, s * r);
 }
-const stCount = e => e.day === today() ? stTotal(e) : (e.prog && e.prog.day === today() ? Math.min(stTotal(e), e.prog.n || 0) : 0);
+const stCount = e => e.day === SK() ? stTotal(e) : (e.prog && e.prog.day === SK() ? Math.min(stTotal(e), e.prog.n || 0) : 0);
 function stAdd(id, d) {
   const e = get(id); if (!e || !ready()) return;
-  const tot = stTotal(e), was = e.day === today(), n = Math.max(0, Math.min(tot, stCount(e) + d));
-  const patch = { prog: { day: today(), n } };
-  if (n >= tot && !was) { patch.day = today(); patch.log = logOf(e).concat([{ t: Date.now(), r: n }]); }
-  else if (n < tot && was) { patch.day = null; patch.log = logOf(e).filter(x => dayOf(x.t) !== today()); }
+  const tot = stTotal(e), was = e.day === SK(), n = Math.max(0, Math.min(tot, stCount(e) + d));
+  const patch = { prog: { day: SK(), n } };
+  if (n >= tot && !was) { patch.day = SK(); patch.log = logOf(e).concat([{ t: Date.now(), r: n }]); }
+  else if (n < tot && was) { patch.day = null; patch.log = logOf(e).slice(0, -1); }
   put(id, patch);
   if (n >= tot && !was) {
-    const left = rows('st').filter(x => x.id !== id && x.day !== today()).length;
-    toast(left ? 'Done: ' + e.name + ' · ' + left + ' to go' : 'All stretches done for today');
+    const left = rows('st').filter(x => x.id !== id && x.day !== SK()).length;
+    if (left) toast('Done: ' + e.name + ' · ' + left + ' to go');
+    else { const r0 = S.sround || 1; setDoc('meta/app', { sround: r0 + 1 }); U.sopen = null; toast('All stretches done. Starting over from the top.', () => setDoc('meta/app', { sround: r0 })); }
   }
 }
-function stDoneAt(e) { const L = logOf(e), x = L[L.length - 1]; return x && dayOf(x.t) === today() ? x.t : 0; }
+function stDoneAt(e) { const L = logOf(e), x = L[L.length - 1]; return x && e.day === SK() ? x.t : 0; }
 function rowStDone(e) {
   const t = stDoneAt(e);
-  return '<li data-id="' + esc(e.id) + '"><span class="ck">' + ICON.check + '</span><span class="dn">' + esc(e.name) + '<small>' + esc(t ? 'Today · ' + fmtTime(t) : 'Today') + '</small></span><button type="button" class="chip" data-act="st-check">Undo</button></li>';
+  return '<li data-id="' + esc(e.id) + '"><span class="ck">' + ICON.check + '</span><span class="dn">' + esc(e.name) + '<small>' + esc(t ? fmtDay(t) + ' · ' + fmtTime(t) : 'Done') + '</small></span><button type="button" class="chip" data-act="st-check">Undo</button></li>';
 }
 function cardSt(e, i, openId) {
-  const did = e.day === today(), tot = stTotal(e), n = stCount(e), open = e.id === openId;
+  const did = e.day === SK(), tot = stTotal(e), n = stCount(e), open = e.id === openId;
   const ctr = tot > 1 ? '<div class="cnt2" role="group" aria-label="Holds done today"><button type="button" data-act="st-dec" aria-label="One less hold">−</button><span>' + n + ' of ' + tot + ' holds</span><button type="button" data-act="st-inc" aria-label="One more hold">+</button></div>' : '';
   const L = logOf(e), last = L[L.length - 1];
   return '<li class="card scard' + (did ? ' did' : '') + (i === 0 ? ' next' : '') + '" data-id="' + esc(e.id) + '"><div class="srow"><button type="button" class="sh" data-act="st-toggle" aria-expanded="' + open + '">' + pic(e) +
@@ -640,7 +685,7 @@ function cardSt(e, i, openId) {
     '<button type="button" class="tick" data-act="st-check" aria-pressed="' + did + '" aria-label="Done today">' + ICON.check + '</button></div>' +
     hintHTML(e) + (!open ? '</li>' : (e.note ? '<p class="note pad">' + esc(e.note) + '</p>' : '') +
     (timerHTML(e) || ctr ? '<div class="srow2">' + timerHTML(e) + ctr + '</div>' : '') +
-    '<div class="srow3"><button type="button" class="link" data-act="later">Do later</button><button type="button" class="link" data-act="hist">History</button><button type="button" class="link" data-act="edit">Edit</button><button type="button" class="link" data-act="to-ex">Move to exercises</button><button type="button" class="link bad" data-act="remove">Remove</button></div></li>');
+    '<div class="srow3"><button type="button" class="link" data-act="later">Do later</button><button type="button" class="link" data-act="hist">History</button><button type="button" class="link" data-act="edit">Edit</button><button type="button" class="link" data-act="to-ex">Move to exercises</button><button type="button" class="link bad" data-act="remove">Remove</button></div>' + noteBox(e) + '</li>');
 }
 function exView() {
   const all = rows('ex');
@@ -657,14 +702,14 @@ function exView() {
     '</section><div class="foot"><button type="button" class="sec" data-act="edit-mode">Edit list</button><button type="button" class="sec" data-act="add">Add exercise</button></div>';
 }
 function stView() {
-  const st = rows('st'), rem = st.filter(e => e.day !== today()), stl = rem.length;
-  const done = st.filter(e => e.day === today()).sort((a, b) => stDoneAt(b) - stDoneAt(a));
+  const st = rows('st'), rem = st.filter(e => e.day !== SK()), stl = rem.length;
+  const done = st.filter(e => e.day === SK()).sort((a, b) => stDoneAt(b) - stDoneAt(a));
   const openId = U.sopen === '' ? '' : (U.sopen && rem.some(e => e.id === U.sopen)) ? U.sopen : rem[0] ? rem[0].id : '';
-  return (stl > 1 ? '<div class="tools"><span>' + stl + ' left today</span><button type="button" class="chip" data-act="shuffle">Shuffle what’s left</button></div>' : '') +
+  return (stl > 1 ? '<div class="tools"><span>' + stl + ' left</span><button type="button" class="chip" data-act="shuffle">Shuffle what’s left</button></div>' : '') +
     (!st.length ? '<div class="empty"><h2>No stretches yet</h2><p>Use “Move to stretches” on any exercise card to put it here.</p></div>' :
-      (rem.length ? '<ol class="cards">' + rem.map((e, i) => cardSt(e, i, openId)).join('') + '</ol>' : '<p class="msg">All stretches done for today.</p>') +
-      '<section class="donebox"><button type="button" class="dhead" data-act="st-done-toggle" aria-expanded="' + !!U.sDoneOpen + '"><span>Done today</span><span class="cnt">' + done.length + ICON.chev + '</span></button>' +
-      (U.sDoneOpen ? '<ol class="dlist">' + done.map(rowStDone).join('') + '</ol>' : '') + '</section>') +
+      (rem.length ? '<ol class="cards">' + rem.map((e, i) => cardSt(e, i, openId)).join('') + '</ol>' : '<p class="msg">All stretches done.</p>') +
+      '<section class="donebox"><button type="button" class="dhead" data-act="st-done-toggle" aria-expanded="' + !!U.sDoneOpen + '"><span>Done so far</span><span class="cnt">' + done.length + ICON.chev + '</span></button>' +
+      (U.sDoneOpen ? '<ol class="dlist">' + done.map(rowStDone).join('') + '</ol><button type="button" class="ghost" data-act="st-restart">' + (armed === 'sround' ? 'Tap again to start over' : 'Start over now') + '</button>' : '') + '</section>') +
     '<div class="foot"><button type="button" class="sec" data-act="edit-mode">Edit list</button><button type="button" class="sec" data-act="add">Add stretch</button></div>';
 }
 function editView() {
@@ -689,9 +734,9 @@ function renderSum() {
       '<div class="r"><span class="big">' + t + '</span><span class="cap">today</span></div></div>' +
       '<div class="track" role="progressbar" aria-label="Round progress" aria-valuemin="0" aria-valuemax="' + all.length + '" aria-valuenow="' + n + '"><i style="width:' + pct + '%"></i></div>' + statusLine() + '</div>';
   } else {
-    const st = rows('st'), n = st.filter(e => e.day === today()).length, pct = st.length ? Math.round(n / st.length * 100) : 0;
-    h = '<div><div class="stats"><div><span class="big">' + n + '<small>/' + st.length + '</small></span><span class="cap">stretched today</span></div></div>' +
-      '<div class="track" role="progressbar" aria-label="Stretches done today" aria-valuemin="0" aria-valuemax="' + st.length + '" aria-valuenow="' + n + '"><i style="width:' + pct + '%"></i></div>' + statusLine() + '</div>';
+    const st = rows('st'), n = st.filter(e => e.day === SK()).length, pct = st.length ? Math.round(n / st.length * 100) : 0;
+    h = '<div><div class="stats"><div><span class="big">' + n + '<small>/' + st.length + '</small></span><span class="cap">stretched this round</span></div></div>' +
+      '<div class="track" role="progressbar" aria-label="Stretches done this round" aria-valuemin="0" aria-valuemax="' + st.length + '" aria-valuenow="' + n + '"><i style="width:' + pct + '%"></i></div>' + statusLine() + '</div>';
   }
   $('#sum').innerHTML = h;
 }
@@ -775,7 +820,7 @@ function openEdit(id) {
     '<div><label for="f-reps">Usual reps</label><input id="f-reps" inputmode="decimal" autocomplete="off" value="' + v('reps') + '"></div>' +
     '<div class="f-lbw"><label for="f-lb">Usual lbs</label><input id="f-lb" inputmode="decimal" autocomplete="off" value="' + v('lb') + '"></div>' +
     '<div class="f-bandw"><label for="f-band">Usual band</label><select id="f-band">' + opts.map(o => '<option value="' + esc(o) + '"' + (o === bv ? ' selected' : '') + '>' + (o ? esc(o) : '–') + '</option>').join('') + '</select></div></div>' +
-    '<label class="cb"><input type="checkbox" id="f-time"' + (e && e.time ? ' checked' : '') + '> Isometric: log seconds held each set (e.g. 30s, 34s)</label></div>' +
+    '</div>' +
     '<label for="f-hold">Hold timer <small>seconds; leave blank for none</small></label><input id="f-hold" inputmode="numeric" autocomplete="off" value="' + v('hold') + '">' +
     '<label class="cb"><input type="checkbox" id="f-watch"' + (e && e.watch ? ' checked' : '') + '> Use a stopwatch instead (hold to failure)</label>' +
     '<div class="acts"><button type="button" class="pri" data-act="save">' + (e ? 'Save' : 'Add') + '</button><button type="button" class="sec" data-act="close">Cancel</button></div>' +
@@ -802,7 +847,7 @@ function histHTML(e) {
     (e.rx ? '<p class="rx">' + esc(e.rx) + '</p>' : '') +
     (nw >= 2 ? fig('w', 'Weight (lbs)', 'Weight per session. Tap the chart to read a session.') : '') +
     (nr >= 2 && e.list !== 'st' ? fig('r', 'Reps' + (L.some(x => x.sets) ? ' (best set)' : ''), 'Reps per session. Tap the chart to read a session.') : '') +
-    (ns >= 2 ? fig('s', 'Seconds held (best set)', 'Seconds held per session. Tap the chart to read a session.') : '') +
+    (ns >= 2 ? fig('s', 'Time (best set)', 'Time per session. Tap the chart to read a session.') : '') +
     (L.length && nw < 2 && nr < 2 && ns < 2 ? '<p class="none" style="margin-top:12px">Log one more session to see a chart.</p>' : '') +
     '<h3 class="hh">All sessions <span>' + L.length + '</span></h3>' +
     (L.length ? '<ol class="hist">' + rev.map(x => '<li><div><b>' + esc(vals(e, x) || 'Done') + '</b><span>' + esc(fmtDay(x.t)) + ' · ' + esc(fmtTime(x.t)) + '</span></div>' +
@@ -842,11 +887,11 @@ function drawChart(fig) {
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   svg.setAttribute('height', H);
   let g = '';
-  sc.ticks.forEach(tv => { const y = Y(tv).toFixed(1); g += '<line class="gl" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y + '" y2="' + y + '"/><text class="tk" x="' + (pl - 8) + '" y="' + (+y + 4) + '" text-anchor="end">' + esc(fmtN(tv)) + '</text>'; });
+  sc.ticks.forEach(tv => { const y = Y(tv).toFixed(1); g += '<line class="gl" x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y + '" y2="' + y + '"/><text class="tk" x="' + (pl - 8) + '" y="' + (+y + 4) + '" text-anchor="end">' + esc(k === 's' ? fmtMS(tv) : fmtN(tv)) + '</text>'; });
   g += '<path class="ln" d="' + pts.map((p, j) => (j ? 'L' : 'M') + X(p.i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ') + '"/>';
   g += pts.map(p => '<circle class="dt" cx="' + X(p.i).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="4"/>').join('');
   const lp = pts[pts.length - 1];
-  g += '<text class="end" x="' + (X(lp.i) + 9).toFixed(1) + '" y="' + (Y(lp.v) + 4).toFixed(1) + '">' + esc(fmtN(lp.v)) + '</text>';
+  g += '<text class="end" x="' + (X(lp.i) + 9).toFixed(1) + '" y="' + (Y(lp.v) + 4).toFixed(1) + '">' + esc(k === 's' ? fmtMS(lp.v) : fmtN(lp.v)) + '</text>';
   g += '<text class="tk" x="' + pl + '" y="' + (H - 6) + '" text-anchor="start">' + esc(shortDay(L[0].t)) + '</text>';
   if (n > 1) g += '<text class="tk" x="' + (W - pr) + '" y="' + (H - 6) + '" text-anchor="end">' + esc(shortDay(L[n - 1].t)) + '</text>';
   g += '<line class="xh" x1="0" x2="0" y1="' + pt + '" y2="' + (H - pb) + '" visibility="hidden"/><circle class="fd" r="5" visibility="hidden"/>';
@@ -942,6 +987,7 @@ document.addEventListener('pointercancel', dragEnd);
 function stepVal(b, dir) {
   const host = b.closest('.card'), f = b.dataset.f, inp = host && host.querySelector('input[data-f="' + f + '"]');
   if (!inp) return;
+  if (f === 's') { inp.value = fmtMS(Math.max(0, (secNum(inp.value) || 0) + dir * 5)); setDraft(host.dataset.id, f, inp.value); return; }
   const cur = num(inp.value) || 0, inc = f === 'r' ? 1 : 5;
   inp.value = fmtN(Math.max(0, Math.round((cur + dir * inc) * 100) / 100));
   setDraft(host.dataset.id, f, inp.value);
@@ -976,14 +1022,15 @@ document.addEventListener('click', ev => {
     case 'restore': restore(id); break;
     case 'hint-ok': put(id, { hint: null }); break;
     case 'timer': timerTap(id); break;
-    case 'st-check': { const e = get(id); if (e) { const was = e.day === today(); stAdd(id, was ? -stTotal(e) : stTotal(e)); if (T.id === id) tReset(); U.sopen = was ? id : null; scrollNext = !was; } break; }
-    case 'st-toggle': { const st = rows('st').filter(e => e.day !== today()); const cur = U.sopen === '' ? '' : (U.sopen && st.some(e => e.id === U.sopen)) ? U.sopen : st[0] ? st[0].id : ''; U.sopen = cur === id ? '' : id; render(); break; }
+    case 'st-check': { const e = get(id); if (e) { const was = e.day === SK(); stAdd(id, was ? -stTotal(e) : stTotal(e)); if (T.id === id) tReset(); U.sopen = was ? id : null; scrollNext = !was; } break; }
+    case 'st-toggle': { const st = rows('st').filter(e => e.day !== SK()); const cur = U.sopen === '' ? '' : (U.sopen && st.some(e => e.id === U.sopen)) ? U.sopen : st[0] ? st[0].id : ''; U.sopen = cur === id ? '' : id; render(); break; }
     case 'st-done-toggle': U.sDoneOpen = !U.sDoneOpen; render(); break;
     case 'st-inc': stAdd(id, 1); break;
     case 'st-dec': stAdd(id, -1); break;
     case 'edit-mode': U.edit = !U.edit; tReset(); render(); window.scrollTo(0, 0); break;
     case 'm-top': case 'm-up': case 'm-down': case 'm-bottom': closeSheet(); moveIdx(id, act); break;
     case 'done-toggle': U.doneOpen = !U.doneOpen; render(); break;
+    case 'st-restart': if (arm('sround')) { const r = S.sround || 1; setDoc('meta/app', { sround: r + 1 }); U.sDoneOpen = false; U.sopen = null; toast('Stretches start over from the top', () => setDoc('meta/app', { sround: r })); } else render(); break;
     case 'new-round': if (arm('round')) { const r = S.round; setDoc('meta/app', { round: r + 1 }); U.doneOpen = false; U.open = null; toast('Started round ' + (r + 1), () => setDoc('meta/app', { round: r })); } else render(); break;
     case 'save': saveForm(); break;
     case 'del-log': { const t = Number(b.dataset.t); if (arm('log' + t)) delLog(id, t); else refreshHist(true); break; }
@@ -1003,6 +1050,14 @@ document.addEventListener('keydown', ev => {
   if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('#app .step input')) ev.target.blur();
   if (ev.key === 'Enter' && ev.target.matches && ev.target.matches('#ef input:not([type=checkbox]):not([type=radio])')) { ev.preventDefault(); saveForm(); }
 });
+document.addEventListener('focusout', ev => {
+  const t = ev.target;
+  if (t && t.matches && t.matches('textarea[data-mynote]')) { const h = t.closest('[data-id]'), e = h && get(h.dataset.id), v = t.value.trim(); if (e && v !== (e.mynote || '')) put(e.id, { mynote: v }); }
+});
+let NT = 0;
+function flushNote(t) { clearTimeout(NT); const h = t.closest('[data-id]'), e = h && get(h.dataset.id), v = t.value.trim(); if (e && ready() && v !== (e.mynote || '')) put(e.id, { mynote: v }); }
+document.addEventListener('input', ev => { const t = ev.target; if (t && t.matches && t.matches('textarea[data-mynote]')) { clearTimeout(NT); NT = setTimeout(() => { if (t.isConnected) flushNote(t); }, 800); } });
+document.addEventListener('visibilitychange', () => { const a = document.activeElement; if (document.hidden && a && a.matches && a.matches('textarea[data-mynote]')) flushNote(a); });
 document.addEventListener('focusout', () => { if (pendingRender) setTimeout(() => { if (pendingRender) render(); }, 0); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
 function saveForm() {
@@ -1014,7 +1069,7 @@ function saveForm() {
     name, rx: $('#f-rx').value.trim(), note: $('#f-note').value.trim(),
     unit: $('#f-u-band').checked ? 'band' : 'lb', reps: num($('#f-reps').value), lb: num($('#f-lb').value),
     band: $('#f-band').value || null, hold: hold && hold > 0 ? hold : null, watch: $('#f-watch').checked,
-    nsets: (v => v && v > 0 ? Math.round(v) : null)(num($('#f-nsets').value)), time: $('#f-time').checked
+    nsets: (v => v && v > 0 ? Math.round(v) : null)(num($('#f-nsets').value))
   };
   const id = SH && SH.id;
   if (id) { put(id, data); closeSheet(); toast('Saved'); return; }
@@ -1049,6 +1104,7 @@ async function connect() {
       if ((snap.metadata || {}).fromCache && !snap.exists && !S.metaReady) return;
       const v = snap.exists ? snap.data() : null;
       S.round = v && Number(v.round) > 0 ? Number(v.round) : 1;
+      S.sround = v && Number(v.sround) > 0 ? Number(v.sround) : 1;
       S.metaReady = true;
       schedule();
     }, err => { S.err = (err && err.code) || 'unavailable'; schedule(); });
