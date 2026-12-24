@@ -25,6 +25,11 @@ Your exercises and workout history are saved by the Claude artifact's built-in s
 
 When the artifact changes, ask Claude to sync the latest version of the "PT exercises" artifact into this repo.
 
-## Backup copy (runs without Claude)
+## Phone app (runs without Claude)
 
-`docs/` holds a standalone copy of the app that works in any browser. It saves your list and logs in that browser (localStorage) instead of your Claude account, and starts with the list as it was on Dec 15, 2026. It is separate from the Claude version: changes in one don't show up in the other. Hosted with GitHub Pages from the `docs` folder of `main`.
+`docs/` is a stand-alone copy of the app, hosted at https://zebracow7.github.io/pt-workout/. Add it to the iPhone home screen from Safari (Share, then Add to Home Screen) and it opens full screen and works offline.
+
+- It saves your list and logs on the phone (browser storage), not in your Claude account, so the two versions don't sync.
+- It starts with the exercise list only. Your logs and notes stay private: bring them in with **Backup & import** at the bottom of the app, using a backup file.
+- Updates never wipe what's on the phone. New exercises are added and details are refreshed only where you haven't changed them yourself.
+- `sw.js` caches the app for offline use. Bump its `VERSION` when files change.
