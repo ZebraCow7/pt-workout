@@ -113,6 +113,8 @@ main{max-width:680px;margin:0 auto;padding:16px 16px 130px}
 .dn{flex:1;display:grid;font-size:16px}
 .dn small{color:var(--mut);font-size:13px}
 .ghost{background:none;border:1px dashed var(--line);color:var(--mut);border-radius:12px;min-height:46px;width:100%;font-size:15px;margin-top:4px}
+.fab{position:fixed;right:18px;bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:30;width:58px;height:58px;border-radius:50%;border:0;background:var(--pri);color:var(--pri-ink);font-size:32px;line-height:1;font-weight:400;box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+#app.hasfab{padding-bottom:96px}
 .foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:22px}
 .empty{padding:28px 4px;display:grid;gap:12px;justify-items:start}
 .empty h2{margin:0;font-size:26px;line-height:1.1}
@@ -212,7 +214,8 @@ main{max-width:680px;margin:0 auto;padding:16px 16px 130px}
   </div>
 </header>
 <section id="sum" class="sum" aria-label="Progress"><div><div class="stats"><div><span class="big">&ndash;</span><span class="cap">Loading&hellip;</span></div></div><div class="track"><i style="width:0"></i></div></div></section>
-<main id="app"><p class="msg">Loading your exercises&hellip;</p></main>
+<main id="app" class="hasfab"><p class="msg">Loading your exercises&hellip;</p></main>
+<button type="button" class="fab" data-act="add" aria-label="Add a new card">+</button>
 <div id="sheet" class="sheet" hidden><div class="scrim" data-act="close"></div><div id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="sh-title"></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script>
