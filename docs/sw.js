@@ -1,5 +1,5 @@
 /* Offline support for the PT app. Bump VERSION when files change. */
-const VERSION = 'pt-2026-12-23a';
+const VERSION = 'pt-2026-12-27a';
 const ASSETS = ["./","index.html","manifest.webmanifest","icon-180.png","icon-192.png","icon-512.png","img/ax-3way-lunge-reach.jpg","img/ax-9090-hip.jpg","img/ax-9090.jpg","img/ax-alpine-climbers.jpg","img/ax-ankle-breakers.jpg","img/ax-can-openers.jpg","img/ax-dead-shoulder-circles.jpg","img/ax-hamstring-pulses.jpg","img/ax-hamstring-reaches.jpg","img/ax-immovable-squat.jpg","img/ax-inchworms.jpg","img/ax-lunge-opens.jpg","img/ax-pretzel.jpg","img/ax-prone-ab.jpg","img/ax-rc-wand.jpg","img/ax-reverse-table-twist.jpg","img/ax-rolling-crucifix.jpg","img/ax-rolling-ys.jpg","img/ax-rollover-vsits.jpg","img/ax-tspine-bridge.jpg"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
